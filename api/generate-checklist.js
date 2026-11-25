@@ -1,17 +1,16 @@
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+import { cors, getUser, readJson } from './_lib/guard.js'
 
-  if (req.method === 'OPTIONS') return res.status(200).end()
+export default async function handler(req, res) {
+  if (cors(req, res)) return
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
-  const rules = body.rules
+  // Signed in traders only: every call costs money on the AI key
+  const user = await getUser(req)
+  if (!user) return res.status(401).json({ error: 'Please sign in again.' })
 
-  if (!rules || typeof rules !== 'string' || !rules.trim()) {
-    return res.status(400).json({ error: 'Missing rules text' })
-  }
+  const body = readJson(req)
+  const rules = typeof body.rules === 'string' ? body.rules.trim().slice(0, 4000) : ''
+  if (!rules) return res.status(400).json({ error: 'Missing rules text' })
 
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured on server' })
@@ -38,7 +37,8 @@ ${rules}`
 
     const data = await anthropicRes.json()
     if (!anthropicRes.ok) {
-      return res.status(anthropicRes.status).json({ error: data?.error?.message || 'Anthropic API error' })
+      console.error('generate-checklist: AI error', anthropicRes.status, data?.error?.message)
+      return res.status(502).json({ error: 'Could not generate the checklist right now' })
     }
 
     const text = (data?.content?.[0]?.text || '').trim()
@@ -51,7 +51,7 @@ ${rules}`
     }
 
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(502).json({ error: 'Could not parse checklist from response', raw: text })
+      return res.status(502).json({ error: 'Could not generate the checklist right now' })
     }
 
     const clean = items
@@ -61,6 +61,7 @@ ${rules}`
 
     res.status(200).json({ items: clean })
   } catch (err) {
-    res.status(500).json({ error: err.message || 'Request failed' })
+    console.error('generate-checklist:', err.message)
+    res.status(500).json({ error: 'Request failed' })
   }
 }

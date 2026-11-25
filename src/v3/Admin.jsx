@@ -12,6 +12,11 @@ import { Modal } from './ui.jsx'
 import AppShell from './Shell.jsx'
 
 // ── small helpers ──
+// Admin API routes check the signed in admin's token server side
+const authHeaders = async () => {
+  const { data } = await supabase.auth.getSession()
+  return { 'Content-Type': 'application/json', Authorization: `Bearer ${data?.session?.access_token || ''}` }
+}
 // Database times come without a time zone but are UTC: read them as UTC, never as local time
 const T = (v) => {
   if (v instanceof Date || typeof v === 'number') return new Date(v)
@@ -155,7 +160,7 @@ function useAdminData() {
 
   // Fire and forget welcome email on approval
   const sendApprovalEmail = (id) => {
-    fetch('/api/send-approval', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: id }) }).catch(() => {})
+    authHeaders().then((headers) => fetch('/api/send-approval', { method: 'POST', headers, body: JSON.stringify({ userId: id }) })).catch(() => {})
   }
   const updateStatus = async (id, status) => {
     const past = status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : status === 'banned' ? 'banned' : 'updated'
@@ -254,7 +259,7 @@ function useAdminData() {
   const replyTicket = async (ticket, reply) => {
     if (!reply || !reply.trim()) return false
     try {
-      const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: ticket.email, subject: `Re: ${ticket.subject}`, message: reply.trim() }) })
+      const res = await fetch('/api/send-email', { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ to: ticket.email, subject: `Re: ${ticket.subject}`, message: reply.trim() }) })
       const data = await res.json()
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
       await supabase.from('support_tickets').update({ admin_reply: reply.trim(), status: 'in_progress', updated_at: new Date().toISOString() }).eq('id', ticket.id)
@@ -266,7 +271,7 @@ function useAdminData() {
   const sendEmail = async (ids, subject, message) => {
     const recipients = d.users.filter((u) => ids.has(u.id) && u.email).map((u) => u.email)
     if (recipients.length === 0) throw new Error('No selected users have email addresses')
-    const res = await fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: recipients, subject: subject.trim(), message: message.trim() }) })
+    const res = await fetch('/api/send-email', { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ to: recipients, subject: subject.trim(), message: message.trim() }) })
     const data = await res.json()
     if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
     return data

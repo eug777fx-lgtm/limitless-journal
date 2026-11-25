@@ -3,6 +3,7 @@
 import React from 'react'
 import { Camera, Check, ArrowRight, ArrowLeft } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { cleanImage } from '../lib/image.js'
 import { useStore } from './store.jsx'
 import { Modal, CloseBtn } from './ui.jsx'
 
@@ -63,11 +64,12 @@ export default function NetworkSetup({ open, onClose, np, onSaved, edit = false 
     if (!fl || !me) return
     setUp(true)
     try {
-      const ext = (fl.name.split('.').pop() || 'png').toLowerCase()
-      const path = `avatars/${me}/${Date.now()}.${ext}`
-      const { error } = await supabase.storage.from('chart-images').upload(path, fl)
+      // checked and redrawn first (no GPS or camera data), stored under the trader's own id
+      const { blob, type, ext } = await cleanImage(fl)
+      const path = `${me}_avatar_${Date.now()}.${ext}`
+      const { error } = await supabase.storage.from('trade-charts').upload(path, blob, { contentType: type, upsert: false })
       if (error) throw error
-      const { data } = supabase.storage.from('chart-images').getPublicUrl(path)
+      const { data } = supabase.storage.from('trade-charts').getPublicUrl(path)
       setF((p) => ({ ...p, avatar_url: data.publicUrl }))
     } catch (err) { notify(`Photo upload failed: ${err.message}`, 'err') }
     setUp(false)

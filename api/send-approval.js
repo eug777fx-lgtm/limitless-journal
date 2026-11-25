@@ -7,6 +7,7 @@
 
 import { approvedEmail } from './_lib/email-templates.js'
 import { logEmail } from './_lib/log-email.js'
+import { cors, requireAdmin, readJson, UUID, alreadyLogged } from './_lib/guard.js'
 
 const SUPA_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -16,11 +17,8 @@ const sb = (path) => fetch(`${SUPA_URL}/rest/v1/${path}`, {
 }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${path}: ${r.status}`))))
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
-  if (req.method === 'OPTIONS') return res.status(200).end()
-  if (req.method !== 'POST')    return res.status(405).json({ error: 'Method not allowed' })
+  if (cors(req, res)) return
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey || !SUPA_URL || !SERVICE_KEY) {
@@ -28,14 +26,18 @@ export default async function handler(req, res) {
   }
   const from = process.env.APPROVAL_FROM_EMAIL || 'LIMITLESS <noreply@limitless-journal.com>'
 
-  const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
-  const userId = body.userId
-  if (!userId) return res.status(400).json({ error: 'userId required' })
+  // Admin only: approving is an admin action, and this route sends mail
+  const admin = await requireAdmin(req, res)
+  if (!admin) return
+  const body = readJson(req)
+  const userId = String(body.userId || '')
+  if (!UUID.test(userId)) return res.status(400).json({ error: 'userId required' })
+  if (await alreadyLogged(userId, 'approved')) return res.status(200).json({ ok: true, note: 'already sent' })
 
   try {
     const [profiles, usersView] = await Promise.all([
-      sb(`profiles?id=eq.${userId}&select=first_name,username`),
-      sb(`admin_users_view?id=eq.${userId}&select=email`).catch(() => []),
+      sb(`profiles?id=eq.${encodeURIComponent(userId)}&select=first_name,username`),
+      sb(`admin_users_view?id=eq.${encodeURIComponent(userId)}&select=email`).catch(() => []),
     ])
     const profile = profiles && profiles[0]
     const email = usersView && usersView[0] && usersView[0].email
@@ -57,6 +59,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true })
   } catch (e) {
     console.error('send-approval error:', e.message)
-    return res.status(500).json({ error: e.message })
+    return res.status(500).json({ error: 'Could not send the email' })
   }
 }

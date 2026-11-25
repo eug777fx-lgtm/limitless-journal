@@ -9,6 +9,7 @@ import {
   dailyJournaledEmail, dailyNoJournalEmail,
   weeklyProfitableEmail, weeklyLosingEmail,
 } from './_lib/email-templates.js'
+import { cors, requireAdmin } from './_lib/guard.js'
 
 const TO = 'eug777fx@gmail.com'
 
@@ -24,6 +25,10 @@ function weekRange() {
 }
 
 export default async function handler(req, res) {
+  if (cors(req, res, 'GET, POST, OPTIONS')) return
+  // Admin only: every hit sends six emails and uses the daily sending allowance
+  const admin = await requireAdmin(req, res)
+  if (!admin) return
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) return res.status(500).json({ error: 'RESEND_API_KEY not configured' })
   const from = 'LIMITLESS <noreply@limitless-journal.com>'

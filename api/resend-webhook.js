@@ -29,6 +29,7 @@ function verifySvix(secret, headers, payload) {
   try {
     const id = headers['svix-id'], ts = headers['svix-timestamp'], sig = headers['svix-signature']
     if (!id || !ts || !sig) return false
+    if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false // replay window
     const key = Buffer.from(secret.replace(/^whsec_/, ''), 'base64')
     const expected = crypto.createHmac('sha256', key).update(`${id}.${ts}.${payload}`).digest('base64')
     return sig.split(' ').map((p) => p.split(',')[1]).filter(Boolean)

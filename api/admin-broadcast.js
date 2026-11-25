@@ -47,7 +47,8 @@ export default async function handler(req, res) {
 
   const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
   const type = body.type
-  const userIds = Array.isArray(body.userIds) ? body.userIds.filter(Boolean) : []
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const userIds = Array.isArray(body.userIds) ? [...new Set(body.userIds.filter((x) => typeof x === 'string' && UUID.test(x)))].slice(0, 500) : []
   if (type !== 'approved' && type !== 'weekly') return res.status(400).json({ error: "type must be 'approved' or 'weekly'" })
   if (userIds.length === 0) return res.status(400).json({ error: 'userIds required' })
 

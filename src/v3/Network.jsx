@@ -250,7 +250,10 @@ export default function Network() {
       if (!done && (!data || (!data.avatar_url && !data.bio && !data.trading_style))) setSetup('new')
     })
     supabase.from('network_messages').select('*').eq('channel', 'announcements').order('created_at', { ascending: false }).limit(3).then(({ data }) => setAnn(data || []))
-    supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('status', 'approved').then(({ count }) => setMembers(count || 0))
+    supabase.rpc('member_count').then(({ data, error }) => {
+      if (!error && typeof data === 'number') return setMembers(data)
+      supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('status', 'approved').then(({ count }) => setMembers(count || 0))
+    })
   }, [me])
   React.useEffect(() => { if (view !== 'feed') return; setPosts([]); setMore(true); busy.current = false; load(true) }, [filter, who, view, followIds && followIds.size]) // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {

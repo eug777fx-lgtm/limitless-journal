@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import { LiveBeacon } from './lib/live.jsx'
+import { cleanImage } from './lib/image.js'
 // Always-loaded Network primitives (a hook can never be lazy'd).
 import { useMyNetworkProfile } from './lib/networkShared.js'
 import { SocialAvatar } from './lib/SocialAvatar.jsx'
@@ -890,6 +891,25 @@ function notifyWaitlist({ firstName, email }) {
   } catch { /* ignore */ }
 }
 
+// Invites are checked and used through database functions (the invites table itself is
+// admin only). Until those functions exist, fall back to the old direct reads.
+const missingFn = (error) => !!error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message || ''))
+async function inviteValid(code) {
+  const { data, error } = await supabase.rpc('invite_valid', { p_code: code })
+  if (!missingFn(error)) return !error && data === true
+  const { data: inv } = await supabase.from('invites').select('code,used_at').eq('code', code).maybeSingle()
+  return !!inv && !inv.used_at
+}
+async function claimInvite(code, userId) {
+  const { data, error } = await supabase.rpc('claim_invite', { p_code: code })
+  if (!missingFn(error)) return !error && data === true
+  const { data: inv } = await supabase.from('invites').select('code,used_at').eq('code', code).maybeSingle()
+  if (!inv || inv.used_at) return false
+  await supabase.from('profiles').update({ status: 'approved' }).eq('id', userId)
+  await supabase.from('invites').update({ used_at: new Date().toISOString(), used_by: userId }).eq('code', code).is('used_at', null)
+  return true
+}
+
 function AuthPage({ onAuth }) {
   const [tab, setTab]           = useState(() => { try { return new URLSearchParams(window.location.search).get('login') ? 'login' : 'signup' } catch { return 'signup' } })
   const [view, setView]         = useState('auth') // 'auth' | 'forgot'
@@ -917,8 +937,7 @@ function AuthPage({ onAuth }) {
     setInviteCode(code)
     ;(async () => {
       try {
-        const { data } = await supabase.from('invites').select('code,used_at').eq('code', code).maybeSingle()
-        setInviteValid(!!data && !data.used_at)
+        setInviteValid(await inviteValid(code))
       } catch { setInviteValid(false) }
     })()
   }, [])
@@ -955,11 +974,11 @@ function AuthPage({ onAuth }) {
         if (error) throw error
         onAuth(data.session)
       } else {
+        if (String(password || '').length < 8) throw new Error('Use at least 8 characters for your password.')
         // Re-validate invite at submit time (anti-stale)
         let autoApprove = false
         if (inviteCode) {
-          const { data: inv } = await supabase.from('invites').select('code,used_at').eq('code', inviteCode).maybeSingle()
-          autoApprove = !!inv && !inv.used_at
+          autoApprove = await inviteValid(inviteCode)
         }
         // Beta closed → new signups go on the waitlist (no access), unless they
         // arrived through a valid invite link (those still auto-approve).
@@ -978,11 +997,9 @@ function AuthPage({ onAuth }) {
             first_name: firstName || null,
             last_name:  lastName  || null,
             phone:      phone,
-            ...(autoApprove ? { status: 'approved' } : goWaitlist ? { status: 'waitlist' } : {}),
+            ...(goWaitlist ? { status: 'waitlist' } : {}),
           }, { onConflict: 'id' })
-          if (autoApprove) {
-            await supabase.from('invites').update({ used_at: new Date().toISOString(), used_by: userId }).eq('code', inviteCode).is('used_at', null)
-          }
+          if (autoApprove) await claimInvite(inviteCode, userId)
           if (goWaitlist) {
             // Don't sign them into the app — show the waitlist screen instead.
             setWaitlisted('instant')
@@ -1004,7 +1021,11 @@ function AuthPage({ onAuth }) {
         }
       }
     } catch (e) {
-      setError(e.message)
+      // Never confirm whether an email already has an account
+      const msg = String(e?.message || '')
+      if (/already (been )?registered|already exists/i.test(msg)) setError('We could not create an account with that email. If you already have one, sign in or reset your password.')
+      else if (/invalid login credentials/i.test(msg)) setError('Email or password is not right.')
+      else setError(msg || 'Something went wrong. Try again.')
     } finally {
       setLoading(false)
     }
@@ -2400,12 +2421,12 @@ function parseChartUrls(raw) {
 async function uploadImages(files, userId) {
   const urls = []
   for (let i = 0; i < files.length; i++) {
-    const file = files[i]
-    const ext = file.name.split('.').pop()
+    // checked and redrawn first: no GPS or camera data leaves the device
+    const { blob, type, ext } = await cleanImage(files[i])
     const fileName = `${userId}_${Date.now()}_${i}.${ext}`
     const { error } = await supabase.storage
       .from('trade-charts')
-      .upload(fileName, file, { cacheControl: '3600', upsert: false, contentType: file.type })
+      .upload(fileName, blob, { cacheControl: '3600', upsert: false, contentType: type })
     if (error) {
       console.error('Upload error:', error)
       throw new Error(error.message)
@@ -4092,9 +4113,10 @@ function TradingPlan({ flags = {} }) {
     setGenerating(true)
     setGenerateMsg(null)
     try {
+      const { data: authSess } = await supabase.auth.getSession()
       const res = await fetch('/api/generate-checklist', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authSess?.session?.access_token || ''}` },
         body: JSON.stringify({ rules: combined }),
       })
       const data = await res.json()
@@ -8034,12 +8056,7 @@ export default function App() {
 
     if (pendingInvite && data && data.status !== 'approved') {
       try {
-        const { data: inv } = await supabase.from('invites').select('code,used_at').eq('code', pendingInvite).maybeSingle()
-        if (inv && !inv.used_at) {
-          await supabase.from('profiles').update({ status: 'approved' }).eq('id', sess.user.id)
-          await supabase.from('invites').update({ used_at: new Date().toISOString(), used_by: sess.user.id }).eq('code', pendingInvite).is('used_at', null)
-          data = { ...data, status: 'approved' }
-        }
+        if (await claimInvite(pendingInvite, sess.user.id)) data = { ...data, status: 'approved' }
       } catch {}
       try { localStorage.removeItem('pending_invite') } catch {}
     }

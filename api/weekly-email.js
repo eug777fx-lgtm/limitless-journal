@@ -21,7 +21,8 @@ const sb = (path) => fetch(`${SUPA_URL}/rest/v1/${path}`, {
 }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${path}: ${r.status}`))))
 
 export default async function handler(req, res) {
-  if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Only Vercel Cron may run this (it sends CRON_SECRET). With no secret set, nobody can.
+  if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     return res.status(401).json({ error: 'Unauthorized' })
   }
   const apiKey = process.env.RESEND_API_KEY

@@ -1,6 +1,7 @@
 // Trading plan, new look (owner preview). Same storage as the classic Plan page, so
 // nothing is lost when switching views: checklist_items, checklist_<date>, trading_rules.
 import React from 'react'
+import { supabase } from '../lib/supabase'
 import { Check, Plus, Pencil, Trash2, ArrowUp, ArrowDown, Sparkles, RotateCcw, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { useStore } from './store.jsx'
 import AppShell from './Shell.jsx'
@@ -63,7 +64,8 @@ export default function Plan() {
     if (!txt) { setAi({ busy: false, msg: { err: true, text: 'Write at least one rule first' } }); return }
     setAi({ busy: true, msg: null })
     try {
-      const res = await fetch('/api/generate-checklist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: txt }) })
+      const { data: s } = await supabase.auth.getSession()
+      const res = await fetch('/api/generate-checklist', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s?.session?.access_token || ''}` }, body: JSON.stringify({ rules: txt }) })
       const data = await res.json()
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
       const list = (data.items || []).map((label) => ({ id: newId(), label }))
