@@ -61,6 +61,8 @@
       #app-loader .ltj-boot-bar { animation: ltjFade .5s ease .25s both; }
       /* owner preview of the new look: the same logo and ring the opening screen continues from */
       html.ltj-v4, html.ltj-v4 body { background: #000; }
+      /* the journal is full width from the first frame (no jump when the app loads) */
+      html.ltj-v4 #root { width: 100%; max-width: none; margin: 0; text-align: left; }
       html.ltj-v4.ltj-v4-light, html.ltj-v4.ltj-v4-light body { background: #F1F2F3; }
       html.ltj-v4 .ltj-boot { background: #000; }
       html.ltj-v4.ltj-v4-light .ltj-boot { background: #F1F2F3; }
