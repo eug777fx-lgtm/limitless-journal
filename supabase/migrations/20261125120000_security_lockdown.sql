@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
---  Security lockdown (Nov 25 2026 audit). NOT APPLIED until Eugene approves.
+--  Security lockdown (Nov 25 2026 audit). Approved by Eugene and APPLIED Nov 25 2026.
 --  Paste into Supabase → SQL Editor and run once. Safe to re-run.
 --
 --  Fixes:
@@ -142,7 +142,8 @@ update storage.buckets
 
 -- 6. hygiene -------------------------------------------------------------------
 revoke truncate on all tables in schema public from anon, authenticated;
-revoke execute on function public.has_active_subscription(uuid) from anon;
+revoke execute on function public.has_active_subscription(uuid) from public, anon;
+grant execute on function public.has_active_subscription(uuid) to authenticated, service_role;
 
 commit;
 
