@@ -3,7 +3,7 @@
 // is dropped. GIFs are kept as they are so they still move.
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }
 const MAX_BYTES = 10 * 1024 * 1024
-const MAX_SIDE = 2600
+const MAX_SIDE = 3400 // keeps retina TradingView snapshots at full sharpness
 
 export async function cleanImage(file) {
   if (!file || !TYPES[file.type]) throw new Error('Please choose a PNG, JPG, WEBP or GIF image')
@@ -22,7 +22,7 @@ export async function cleanImage(file) {
   c.getContext('2d').drawImage(bmp, 0, 0, w, h)
   if (bmp.close) bmp.close()
   const type = file.type === 'image/png' ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
-  const blob = await new Promise((res) => c.toBlob(res, type, 0.9))
+  const blob = await new Promise((res) => c.toBlob(res, type, 0.95))
   if (!blob) return { blob: file, type: file.type, ext: TYPES[file.type] }
   return { blob, type, ext: TYPES[type] }
 }

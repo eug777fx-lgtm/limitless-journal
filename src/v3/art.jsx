@@ -208,9 +208,115 @@ export function TradeArt({ t, labels = true, className = '' }) {
   return <canvas ref={ref} className={'tart ' + className} aria-hidden="true" />
 }
 
+// ── Uploaded chart screenshots, drawn sharp ──
+// A TradingView snapshot carries a black frame, a header line and the TradingView footer.
+// Those are trimmed so the chart fills the card, and the picture is scaled down in steps at
+// the screen's full sharpness (a one step shrink turns thin candles into grey mush).
+// The uploaded file is never changed. Anything that can't be read falls back to a plain image.
+const shotCache = new Map() // url -> Promise<{ blob, sx, sy, sw, sh }>
+
+function findFrame(bmp) {
+  const W = Math.min(360, bmp.width), H = Math.max(1, Math.round((bmp.height * W) / bmp.width))
+  const c = document.createElement('canvas'); c.width = W; c.height = H
+  const x = c.getContext('2d', { willReadFrequently: true })
+  x.drawImage(bmp, 0, 0, W, H)
+  const d = x.getImageData(0, 0, W, H).data
+  const at = (px, py) => { const i = (py * W + px) * 4; return [d[i], d[i + 1], d[i + 2]] }
+  const ref = at(1, 1)
+  const full = { sx: 0, sy: 0, sw: bmp.width, sh: bmp.height }
+  // only a dark border counts as a frame (a light chart's own background is never trimmed)
+  if (ref[0] * 0.3 + ref[1] * 0.59 + ref[2] * 0.11 > 45) return full
+  const near = (p) => Math.abs(p[0] - ref[0]) <= 14 && Math.abs(p[1] - ref[1]) <= 14 && Math.abs(p[2] - ref[2]) <= 14
+  const rowFrame = (py) => { let n = 0; for (let px = 0; px < W; px++) if (near(at(px, py))) n++; return n / W >= 0.72 }
+  const colFrame = (px, y0, y1) => { let n = 0; for (let py = y0; py <= y1; py++) if (near(at(px, py))) n++; return n / (y1 - y0 + 1) >= 0.72 }
+  let top = 0, bottom = H - 1
+  while (top < H * 0.25 && rowFrame(top)) top++
+  while (bottom > H * 0.75 && rowFrame(bottom)) bottom--
+  let left = 0, right = W - 1
+  while (left < W * 0.25 && colFrame(left, top, bottom)) left++
+  while (right > W * 0.75 && colFrame(right, top, bottom)) right--
+  const k = bmp.width / W
+  const box = { sx: Math.round(left * k), sy: Math.round(top * k), sw: Math.round((right - left + 1) * k), sh: Math.round((bottom - top + 1) * k) }
+  // keep the original if the trim would remove too much
+  if (box.sw * box.sh < bmp.width * bmp.height * 0.5 || box.sw < 40 || box.sh < 40) return full
+  return box
+}
+
+function loadShot(url) {
+  let p = shotCache.get(url)
+  if (p) return p
+  p = (async () => {
+    const r = await fetch(url, { mode: 'cors', credentials: 'omit' })
+    if (!r.ok) throw new Error('load failed')
+    const blob = await r.blob()
+    const bmp = await createImageBitmap(blob)
+    const box = findFrame(bmp)
+    if (bmp.close) bmp.close()
+    return { blob, ...box }
+  })()
+  shotCache.set(url, p)
+  p.catch(() => shotCache.delete(url))
+  if (shotCache.size > 40) shotCache.delete(shotCache.keys().next().value)
+  return p
+}
+
+// Scale down in halves, then one last high quality step (sharp lines at any size)
+function drawSharp(ctx, src, sx, sy, sw, sh, W, H) {
+  let img = src, x = sx, y = sy, w = sw, h = sh
+  while (w > W * 2 && h > H * 2) {
+    const nw = Math.round(w / 2), nh = Math.round(h / 2)
+    const t = document.createElement('canvas'); t.width = nw; t.height = nh
+    const tc = t.getContext('2d'); tc.imageSmoothingEnabled = true; tc.imageSmoothingQuality = 'high'
+    tc.drawImage(img, x, y, w, h, 0, 0, nw, nh)
+    img = t; x = 0; y = 0; w = nw; h = nh
+  }
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(img, x, y, w, h, 0, 0, W, H)
+}
+
+export function ShotImage({ src, alt = '', className = '' }) {
+  const ref = React.useRef(null)
+  const [failed, setFailed] = React.useState(false)
+  const [on, setOn] = React.useState(false)
+  React.useEffect(() => {
+    const cv = ref.current
+    if (!cv || typeof IntersectionObserver === 'undefined' || typeof createImageBitmap === 'undefined') { setFailed(true); return undefined }
+    let dead = false, lastW = 0
+    const draw = async () => {
+      try {
+        const r = cv.getBoundingClientRect()
+        if (!r.width || !r.height) return
+        const dpr = Math.min(3, window.devicePixelRatio || 1)
+        const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr)
+        if (W === lastW) return
+        const s = await loadShot(src)
+        if (dead) return
+        // fill the card: crop the trimmed chart to the card's shape, keeping the middle
+        let { sx, sy, sw, sh } = s
+        const ar = W / H
+        if (sw / sh > ar) { const nw = sh * ar; sx += (sw - nw) / 2; sw = nw } else { const nh = sw / ar; sy += (sh - nh) / 2; sh = nh }
+        const bmp = await createImageBitmap(s.blob)
+        if (dead) { if (bmp.close) bmp.close(); return }
+        cv.width = W; cv.height = H
+        drawSharp(cv.getContext('2d'), bmp, sx, sy, sw, sh, W, H)
+        if (bmp.close) bmp.close()
+        lastW = W
+        setOn(true)
+      } catch { if (!dead) setFailed(true) }
+    }
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); draw() } }, { rootMargin: '400px 0px' })
+    io.observe(cv)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { if (lastW) draw() }) : null
+    if (ro) ro.observe(cv)
+    return () => { dead = true; io.disconnect(); if (ro) ro.disconnect() }
+  }, [src])
+  if (failed) return <img className={'timg ' + className} src={src} alt={alt} loading="lazy" />
+  return <canvas ref={ref} className={'timg shot-cv ' + className + (on ? ' on' : '')} role="img" aria-label={alt} />
+}
+
 // Screenshot if the trade has one, else the generated chart
 export function TradeImage({ t, className = '' }) {
   const shot = t.shots && t.shots[0]
-  if (shot) return <img className={'timg ' + className} src={shot} alt={`${t.symbol} chart`} loading="lazy" />
+  if (shot) return <ShotImage src={shot} alt={`${t.symbol} chart`} className={className} />
   return <TradeArt t={t} className={className} />
 }

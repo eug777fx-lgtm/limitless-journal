@@ -971,3 +971,7 @@ canvas.tart.on { opacity: 1; }
   .adm-flags { grid-template-columns: 1fr; }
   .adm-top > .btn { display: none; }
 }
+
+/* uploaded chart screenshots drawn sharp on a canvas */
+canvas.shot-cv { opacity: 0; transition: opacity .25s ease; background: #0B0B0C; }
+canvas.shot-cv.on { opacity: 1; }
