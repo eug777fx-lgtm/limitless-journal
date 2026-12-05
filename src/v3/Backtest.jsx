@@ -332,12 +332,12 @@ const MODEL_RULES = [
 
 const byDateDesc = (a, b) => (b.session_date + (b.created_at || '')).localeCompare(a.session_date + (a.created_at || ''))
 
-export default function Backtest() {
+export default function Backtest({ embedded = false }) {
   const { notify } = useStore()
   const [rows, setRows] = React.useState([])
   const [state, setState] = React.useState('loading') // loading | ready | missing | error
   const [errMsg, setErrMsg] = React.useState('')
-  const [tab, setTab] = React.useState('Tonight')
+  const [tab, setTab] = React.useState(embedded ? 'Log' : 'Tonight')
   const [draft, setDraftState] = React.useState(null)
   const [opens, setOpens] = React.useState(0)
   const setDraft = React.useCallback((d) => { if (d) setOpens((k) => k + 1); setDraftState(d) }, [])
@@ -365,17 +365,16 @@ export default function Backtest() {
     setRows((cur) => cur.filter((r) => r.id !== id)); setConfirmId(null); notify('Session deleted')
   }
 
-  return (
-    <AppShell route="backtest" word="ASIA" title="Asia backtest">
-      <div className="wrap col" style={{ gap: 18, paddingBottom: 60 }}>
+  const body = (
+      <div className={embedded ? 'col' : 'wrap col'} style={{ gap: 18, paddingBottom: embedded ? 0 : 60 }}>
         {state === 'loading' && <span className="muted">Loading sessions…</span>}
         {state === 'missing' && <Empty title="One setup step left." body="The backtest table isn't in the database yet. Run supabase/migrations/20261030120000_backtest_sessions.sql in the Supabase SQL editor, then reload this page." />}
         {state === 'error' && <Empty title="Couldn't load sessions." body={errMsg} />}
         {state === 'ready' && (
           <>
             <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-              <span className="muted" style={{ flex: 1, minWidth: 220, fontSize: 13 }}>Asia Model {MODEL_VERSION.replace('asia-', '')} · limit at 0.705 of the NY range, with the narrative. Only visible to you.</span>
-              <Seg options={['Tonight', 'Log', 'Stats', 'Model']} value={tab} onChange={setTab} label="Section" />
+              <span className="muted" style={{ flex: 1, minWidth: 220, fontSize: 13 }}>{embedded ? `Old model, kept for reference: Asia Model ${MODEL_VERSION.replace('asia-', '')}, limit at 0.705 of the NY range. The new plan bans that entry.` : `Asia Model ${MODEL_VERSION.replace('asia-', '')} · limit at 0.705 of the NY range, with the narrative. Only visible to you.`}</span>
+              <Seg options={embedded ? ['Log', 'Stats', 'Model'] : ['Tonight', 'Log', 'Stats', 'Model']} value={tab} onChange={setTab} label="Section" />
               <button type="button" className="btn btn-primary" onClick={() => setDraft(blank())}><Plus size={15} /> Log session</button>
             </div>
 
@@ -455,7 +454,13 @@ export default function Backtest() {
           </>
         )}
       </div>
-      {draft && <SessionForm key={opens} draft={draft} onClose={() => setDraft(null)} onSaved={onSaved} />}
+  )
+  const form = draft && <SessionForm key={opens} draft={draft} onClose={() => setDraft(null)} onSaved={onSaved} />
+  if (embedded) return <>{body}{form}</>
+  return (
+    <AppShell route="backtest" word="ASIA" title="Asia backtest">
+      {body}
+      {form}
     </AppShell>
   )
 }

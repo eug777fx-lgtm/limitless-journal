@@ -14,7 +14,7 @@ import Network from './Network.jsx'
 import Analytics from './Analytics.jsx'
 import { Calendar, News } from './Pages.jsx'
 import { Billing, Account } from './Account.jsx'
-import Backtest from './Backtest.jsx'
+import AsiaPlan from './AsiaPlan.jsx'
 import LogTrade from './LogTrade.jsx'
 import LogTradeV4 from './LogTradeV4.jsx'
 import Splash from './Splash.jsx'
@@ -107,10 +107,10 @@ function AdminRoute() {
   return isAdmin ? <AdminV4 /> : <DashboardV4 />
 }
 
-// Admin only: the Asia Model backtest lab. Everyone else lands on the dashboard.
+// Owner only: the Asia Plan (the old backtest lab lives inside it). Everyone else lands on the dashboard.
 function AdminBacktest() {
   const { isSuperAdmin } = useStore()
-  return isSuperAdmin ? <Backtest /> : <DashboardV4 />
+  return isSuperAdmin ? <AsiaPlan /> : <DashboardV4 />
 }
 
 function Router() {
