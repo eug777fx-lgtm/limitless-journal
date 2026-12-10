@@ -15,12 +15,14 @@ export const COST_KINDS = [['evaluation', 'Evaluation'], ['reset', 'Reset'], ['a
 export const PAYOUT_STATUSES = [['requested', 'Requested'], ['approved', 'Approved'], ['received', 'Received'], ['denied', 'Denied'], ['cancelled', 'Cancelled']]
 export const MONEY_STATUSES = [['expected', 'Expected'], ['invoiced', 'Invoiced'], ['partial', 'Partially paid'], ['received', 'Received'], ['overdue', 'Overdue'], ['cancelled', 'Cancelled']]
 export const IN_CATEGORIES = [['salary', 'Salary'], ['lithos', 'Lithos Labs'], ['other_income', 'Other income']]
-export const OUT_CATEGORIES = [['personal', 'Personal'], ['family', 'Family contribution'], ['business_subs', 'Business subscriptions'], ['trading_platform', 'Trading platform or data'], ['equipment', 'Equipment'], ['settlement', 'Settlement or debt'], ['contractor', 'Contractor or editor'], ['other', 'Other']]
-export const BALANCE_ACCOUNTS = [['cash', 'Available cash'], ['savings', 'Savings'], ['emergency', 'Emergency fund'], ['business', 'Business account']]
+export const OUT_CATEGORIES = [['personal', 'Personal'], ['food', 'Food and eating out'], ['transport', 'Car and transport'], ['phone_internet', 'Phone and internet'], ['entertainment', 'Fun and entertainment'], ['shopping', 'Shopping'], ['family', 'Family contribution'], ['giving', 'Church and giving'], ['business_subs', 'Business subscriptions'], ['trading_platform', 'Trading platform or data'], ['equipment', 'Equipment'], ['settlement', 'Settlement or debt'], ['contractor', 'Contractor or editor'], ['other', 'Other']]
+export const BALANCE_ACCOUNTS = [['cash', 'Bank, available'], ['savings', 'Savings'], ['emergency', 'Emergency fund'], ['business', 'Business account']]
 export const FAILURE_CATEGORIES = [
   ['rule_break', 'Broke the trading plan'], ['over_risk', 'Risked more than normal'], ['revenge', 'Revenge trading'], ['overtrading', 'Overtrading'],
   ['conditions', 'Traded bad conditions'], ['drawdown', 'Did not respect drawdown'], ['losing_streak', 'Valid losing streak'], ['other', 'Other'],
 ]
+export const WORTH = [['essential', 'Essential'], ['useful', 'Useful'], ['waste', 'Waste']]
+export const RECURRING = [['monthly', 'Monthly'], ['yearly', 'Yearly']]
 export const ALLOCATION_KEYS = [['savings', 'Savings'], ['trading', 'Trading budget'], ['business', 'Business reserve'], ['personal', 'Personal spending'], ['emergency', 'Emergency fund']]
 
 const n = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v))
@@ -196,4 +198,36 @@ export function toCSV(rows) {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   return [cols.join(','), ...rows.map((r) => cols.map((k) => cell(r[k])).join(','))].join('\n')
+}
+
+// Where the money goes: this month's spending by category and by "worth it", plus what repeats every month.
+export function spendingSummary({ money = [], costs = [], settings = {} }, ym, to = 'AWG') {
+  const rate = n(settings.usd_to_awg) || 1.79
+  const c = (amount, cur) => convert(amount, cur || 'USD', to, rate) || 0
+  const paid = (e) => (e.status === 'received' ? n(e.amount) || 0 : e.status === 'partial' ? n(e.paid_amount) || 0 : 0)
+  const out = money.filter((e) => e.flow === 'out' && inMonth(e.settled_on, ym) && paid(e) > 0)
+  const byCat = {}
+  const byWorth = { essential: 0, useful: 0, waste: 0, untagged: 0 }
+  for (const e of out) {
+    const v = c(paid(e), e.currency)
+    byCat[e.category] = r2((byCat[e.category] || 0) + v)
+    byWorth[e.worth || 'untagged'] = r2(byWorth[e.worth || 'untagged'] + v)
+  }
+  const prop = costs.filter((x) => inMonth(x.paid_on, ym))
+  const propTotal = r2(prop.reduce((s, x) => s + c(x.amount, x.currency || 'USD'), 0))
+  if (propTotal) byCat.prop_firms = propTotal
+  const total = r2(Object.values(byCat).reduce((s, v) => s + v, 0))
+  const subs = money.filter((e) => e.flow === 'out' && e.recurring && e.status !== 'cancelled')
+    .map((e) => ({ id: e.id, who: e.counterparty || e.category, category: e.category, worth: e.worth || null, recurring: e.recurring, perMonth: n(e.amount) === null ? null : r2(c(n(e.amount), e.currency) / (e.recurring === 'yearly' ? 12 : 1)) }))
+    .sort((a, b) => (b.perMonth || 0) - (a.perMonth || 0))
+  const subsMonthly = r2(subs.reduce((s, x) => s + (x.perMonth || 0), 0))
+  return {
+    total,
+    byCategory: Object.entries(byCat).map(([k, v]) => ({ k, v, share: total ? v / total : 0 })).sort((a, b) => b.v - a.v),
+    byWorth,
+    waste: byWorth.waste,
+    untagged: out.filter((e) => !e.worth).length,
+    subs, subsMonthly,
+    wasteSubsMonthly: r2(subs.filter((x) => x.worth === 'waste').reduce((s, x) => s + (x.perMonth || 0), 0)),
+  }
 }

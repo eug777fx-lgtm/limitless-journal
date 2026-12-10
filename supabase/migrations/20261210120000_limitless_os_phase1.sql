@@ -113,9 +113,11 @@ create table if not exists public.os_money (
   updated_at   timestamptz not null default now(),
   flow         text not null check (flow in ('in', 'out')),
   category     text not null,
-  amount       numeric not null check (amount >= 0),
+  amount       numeric check (amount is null or amount >= 0),   -- empty until the amount is known
   currency     text not null default 'AWG' check (currency in ('AWG', 'USD')),
   status       text not null default 'expected' check (status in ('expected', 'invoiced', 'partial', 'received', 'overdue', 'cancelled')),
+  worth        text check (worth in ('essential', 'useful', 'waste')),   -- for money out: was it worth it
+  recurring    text check (recurring in ('monthly', 'yearly')),          -- subscriptions and other repeating costs
   paid_amount  numeric,
   counterparty text,
   project      text,

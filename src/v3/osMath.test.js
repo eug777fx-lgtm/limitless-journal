@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { convert, propSummary, moneySummary, firstPayout, accountProgress, passedEvaluation, toCSV } from './osMath.js'
+import { convert, propSummary, moneySummary, firstPayout, accountProgress, passedEvaluation, toCSV, spendingSummary } from './osMath.js'
 
 const acc = (o) => ({ id: o.id, firm: 'Apex', size: 50000, start_balance: 50000, phases: 1, status: 'evaluation', profit_target: 3000, max_dd: 2500, purchased_on: '2026-10-01', ...o })
 
@@ -85,4 +85,23 @@ test('trading budget from the allocation', () => {
 test('CSV keeps negatives, blocks formulas', () => {
   const csv = toCSV([{ a: -189, b: '=HYPERLINK("x")', c: 'x, y' }])
   assert.equal(csv, 'a,b,c\n-189,"\'=HYPERLINK(""x"")","x, y"')
+})
+
+test('where the money goes: categories, waste, subscriptions per month', () => {
+  const money = [
+    { id: 1, flow: 'out', category: 'business_subs', amount: 120, currency: 'USD', status: 'received', settled_on: '2026-12-02', worth: 'waste', recurring: 'yearly', counterparty: 'Unused app' },
+    { id: 2, flow: 'out', category: 'personal', amount: 200, currency: 'AWG', status: 'received', settled_on: '2026-12-04', worth: 'essential' },
+    { id: 3, flow: 'out', category: 'business_subs', amount: 20, currency: 'USD', status: 'received', settled_on: '2026-12-05', worth: 'useful', recurring: 'monthly', counterparty: 'Claude' },
+    { id: 4, flow: 'in', category: 'lithos', amount: null, currency: 'AWG', status: 'expected', counterparty: 'Client 3' },
+    { id: 5, flow: 'out', category: 'personal', amount: 50, currency: 'AWG', status: 'received', settled_on: '2026-11-30' },
+  ]
+  const s = spendingSummary({ money, costs: [{ kind: 'evaluation', amount: 100, currency: 'USD', paid_on: '2026-12-03' }], settings: { usd_to_awg: 1.79 } }, '2026-12')
+  assert.equal(s.waste, 214.8)
+  assert.equal(s.byWorth.essential, 200)
+  assert.equal(s.total, 214.8 + 200 + 35.8 + 179)
+  assert.equal(s.byCategory[0].k, 'business_subs')
+  assert.equal(s.subsMonthly, r(17.9 + 35.8))
+  assert.equal(s.wasteSubsMonthly, 17.9)
+  const m = moneySummary({ money, settings: { usd_to_awg: 1.79 } }, '2026-12')
+  assert.equal(m.expectedIn, 0) // an expected payment with no amount yet adds nothing
 })

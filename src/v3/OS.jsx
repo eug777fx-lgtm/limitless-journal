@@ -12,7 +12,7 @@ import { todayISO, dayLabel, pct } from './data.js'
 import AppShell, { Empty } from './Shell.jsx'
 import {
   STATUSES, EVAL_STATUSES, FUNDED_STATUSES, DEAD_STATUSES, COST_KINDS, PAYOUT_STATUSES, MONEY_STATUSES, IN_CATEGORIES, OUT_CATEGORIES,
-  BALANCE_ACCOUNTS, FAILURE_CATEGORIES, ALLOCATION_KEYS, label, convert, propSummary, moneySummary, firstPayout, accountProgress, toCSV,
+  BALANCE_ACCOUNTS, FAILURE_CATEGORIES, ALLOCATION_KEYS, WORTH, RECURRING, label, convert, propSummary, moneySummary, spendingSummary, firstPayout, accountProgress, toCSV,
 } from './osMath.js'
 
 const TABLES = ['os_prop_accounts', 'os_account_events', 'os_prop_costs', 'os_payouts', 'os_money', 'os_balances']
@@ -101,7 +101,7 @@ function FormModal({ title, sub, fields, initial, onClose, onSave, onDelete }) {
   // A select whose value is not one of its options (e.g. after switching in to out) counts as empty
   const val = (x) => (x.type === 'select' && f[x.k] && !x.options.some((o) => o[0] === f[x.k]) ? '' : f[x.k] ?? '')
   const save = async () => {
-    const miss = shown.filter((x) => x.required && val(x) === '').map((x) => x.label)
+    const miss = shown.filter((x) => (x.required || (x.requiredIf && x.requiredIf(f))) && val(x) === '').map((x) => x.label)
     if (miss.length) return setErr(`Add: ${miss.join(', ')}.`)
     const row = {}
     for (const x of shown) row[x.k] = val(x) === '' ? null : x.type === 'num' ? num(f[x.k]) : x.type === 'int' ? (num(f[x.k]) === null ? null : Math.round(num(f[x.k]))) : (f[x.k] === '' ? null : f[x.k])
@@ -125,7 +125,7 @@ function FormModal({ title, sub, fields, initial, onClose, onSave, onDelete }) {
           {shown.map((x, xi) => {
             const wide = x.type === 'textarea' || x.wide
             const v = val(x)
-            const lab = <span>{x.label}{x.required ? '' : <span className="faint"> (optional)</span>}</span>
+            const lab = <span>{x.label}{x.required || (x.requiredIf && x.requiredIf(f)) ? '' : <span className="faint"> ({x.optionalNote || 'optional'})</span>}</span>
             if (x.type === 'select') return (
               <label key={x.k + xi} className="field" style={wide ? { gridColumn: '1 / -1' } : undefined}>{lab}
                 <select className="input" value={v} onChange={set(x.k)}>
@@ -220,9 +220,11 @@ const MONEY_FIELDS = [
   { k: 'flow', label: 'Money in or out', type: 'select', required: true, options: [['in', 'In'], ['out', 'Out']] },
   { k: 'category', label: 'Category', type: 'select', required: true, options: IN_CATEGORIES, show: (f) => f.flow !== 'out' },
   { k: 'category', label: 'Category', type: 'select', required: true, options: OUT_CATEGORIES, show: (f) => f.flow === 'out' },
-  { k: 'amount', label: 'Amount', type: 'num', required: true },
+  { k: 'amount', label: 'Amount', type: 'num', requiredIf: (f) => f.status === 'received' || f.status === 'partial', optionalNote: 'leave empty until you know it' },
   { k: 'currency', label: 'Currency', type: 'select', required: true, options: [['AWG', 'Afl.'], ['USD', 'US$']] },
   { k: 'status', label: 'Status', type: 'select', required: true, options: MONEY_STATUSES },
+  { k: 'worth', label: 'Worth it?', type: 'select', options: WORTH, show: (f) => f.flow === 'out', clearWhenHidden: true },
+  { k: 'recurring', label: 'Repeats', type: 'select', options: RECURRING, show: (f) => f.flow === 'out', clearWhenHidden: true },
   { k: 'paid_amount', label: 'Amount paid so far', type: 'num', required: true, show: (f) => f.status === 'partial' },
   { k: 'settled_on', label: 'Paid or received on', type: 'date', required: true, show: (f) => f.status === 'received' || f.status === 'partial' },
   { k: 'due_on', label: 'Due on', type: 'date' },
@@ -243,6 +245,7 @@ function Overview({ d, cur, go }) {
   const p = propSummary(d)
   const m = moneySummary(d, ymNow(), cur)
   const fp = firstPayout(d)
+  const sp = spendingSummary(d, ymNow(), cur)
   const usdTo = (v) => convert(v, 'USD', cur, d.settings.usd_to_awg)
   const empty = !d.accounts.length && !d.costs.length && !d.money.length && !d.balances.length
   return (
@@ -273,7 +276,7 @@ function Overview({ d, cur, go }) {
         <Stat k="Planned out" v={fmt(m.plannedOut, cur)} sub={m.overdue ? `${m.overdue} overdue` : 'not paid yet'} how="Money out marked Expected, Invoiced, Overdue, or the unpaid part of Partially paid." />
         <Stat k={`Income, ${monthName(ymNow())}`} v={fmt(m.month.income, cur)} sub="received this month" how="Money in received or partly received this month, plus payouts that arrived this month." />
         <Stat k={`Expenses, ${monthName(ymNow())}`} v={fmt(m.month.expenses, cur)} sub="paid this month" how="Money out paid this month, plus prop firm costs paid this month." />
-        <Stat k="If everything lands" v={fmt(m.projected, cur)} sub="cash + expected in − planned out" how="A projection, not cash: available cash plus expected money in, minus planned money out." />
+        <Stat k="Wasted this month" v={fmt(sp.waste, cur)} t={sp.waste > 0 ? 'neg' : ''} sub={sp.untagged ? `${sp.untagged} payments not rated yet` : `${fmt(sp.subsMonthly, cur)} a month in subscriptions`} how="Money out paid this month that you rated Waste. Rate each payment Essential, Useful or Waste when you add it." />
         <Stat k="Trading budget left" v={m.allocTotal ? fmt(m.tradingLeft, cur) : '—'} t={tone(m.tradingLeft)} sub={m.allocTotal ? `${fmt(m.tradingBudget, cur)} budget this month` : 'set your allocation in Money'} how="This month's received income × your Trading budget %, minus prop firm and platform costs paid this month." />
       </div>
 
@@ -390,8 +393,8 @@ function MoneyView({ d, cur, edit, editBalance, saveSettings }) {
   const [alloc, setAlloc] = React.useState(() => ({ ...(d.settings.allocations || {}) }))
   const allocSum = ALLOCATION_KEYS.reduce((s, [k]) => s + (num(alloc[k]) || 0), 0)
   const row = (e) => [
-    <span key="w" className="col"><span style={{ fontWeight: 600 }}>{e.counterparty || cat(e)}</span><span className="faint" style={{ fontSize: 11.5 }}>{cat(e)}{e.project ? ` · ${e.project}` : ''}</span></span>,
-    <span key="a" className={e.flow === 'in' ? 'pos' : ''}>{e.flow === 'in' ? '+' : '−'}{fmt(num(e.amount), e.currency).replace('−', '')}</span>,
+    <span key="w" className="col"><span style={{ fontWeight: 600 }}>{e.counterparty || cat(e)}</span><span className="faint" style={{ fontSize: 11.5 }}>{cat(e)}{e.project ? ` · ${e.project}` : ''}{e.recurring ? ` · ${e.recurring}` : ''}{e.worth ? ` · ${label(WORTH, e.worth).toLowerCase()}` : ''}</span></span>,
+    num(e.amount) === null ? <span key="a" className="faint">amount not set</span> : <span key="a" className={e.flow === 'in' ? 'pos' : ''}>{e.flow === 'in' ? '+' : '−'}{fmt(num(e.amount), e.currency).replace('−', '')}</span>,
     label(MONEY_STATUSES, e.status) + (e.status === 'partial' ? ` (${fmt(num(e.paid_amount), e.currency)})` : ''),
     e.settled_on ? dayLabel(e.settled_on, true) : e.due_on ? `due ${dayLabel(e.due_on, true)}` : '—',
     <button key="e" type="button" className="icon-btn well" aria-label="Edit entry" onClick={() => edit(e)}><Pencil size={13} /></button>,
@@ -427,6 +430,7 @@ function MoneyView({ d, cur, edit, editBalance, saveSettings }) {
         <Rows head={['Category', 'Amount']} cols="minmax(0,2fr) minmax(0,1fr)" empty="Nothing received or paid this month."
           rows={Object.entries(m.month.byCategory).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => [k.startsWith('prop_') ? `Prop firm: ${label(COST_KINDS, k.slice(5)).toLowerCase()}` : k === 'trading_payout' ? 'Trading payout' : label([...IN_CATEGORIES, ...OUT_CATEGORIES], k), <span key="v" className={tone(v)}>{fmt(v, cur)}</span>])} />
       </section>
+      <WhereItGoes d={d} cur={cur} ym={ym} edit={edit} />
       <section className="glass panel" style={{ padding: 20, gap: 12 }}>
         <H2 right={<span className={'num ' + (allocSum === 100 ? 'faint' : 'neg')} style={{ fontSize: 13 }}>{allocSum}% of 100%</span>}>Allocation of income</H2>
         <span className="muted" style={{ fontSize: 13 }}>The share of each month's received income you set aside for each bucket. Trading budget is what you can spend on prop firms without touching savings.</span>
@@ -443,6 +447,36 @@ function MoneyView({ d, cur, edit, editBalance, saveSettings }) {
         <Rows head={['Who', 'Amount', 'Status', 'When', '']} cols={cols} empty="Nothing yet." rows={done.map(row)} />
       </section>
     </>
+  )
+}
+
+function WhereItGoes({ d, cur, ym, edit }) {
+  const sp = spendingSummary(d, ym, cur)
+  const catName = (k) => (k === 'prop_firms' ? 'Prop firms' : label(OUT_CATEGORIES, k))
+  return (
+    <section className="glass panel" style={{ padding: 20, gap: 14 }}>
+      <H2>Where your money goes, {monthName(ym)}</H2>
+      <div className="row" style={{ gap: 22, flexWrap: 'wrap' }}>
+        <span className="col"><span className="faint" style={{ fontSize: 12 }}>Spent</span><span className="num" style={{ fontWeight: 600, fontSize: 18 }}>{fmt(sp.total, cur)}</span></span>
+        <span className="col"><span className="faint" style={{ fontSize: 12 }}>Essential</span><span className="num" style={{ fontWeight: 600, fontSize: 18 }}>{fmt(sp.byWorth.essential, cur)}</span></span>
+        <span className="col"><span className="faint" style={{ fontSize: 12 }}>Useful</span><span className="num" style={{ fontWeight: 600, fontSize: 18 }}>{fmt(sp.byWorth.useful, cur)}</span></span>
+        <span className="col"><span className="faint" style={{ fontSize: 12 }}>Waste</span><span className={'num ' + (sp.waste > 0 ? 'neg' : '')} style={{ fontWeight: 600, fontSize: 18 }}>{fmt(sp.waste, cur)}</span></span>
+        {sp.untagged > 0 && <span className="col"><span className="faint" style={{ fontSize: 12 }}>Not rated</span><span className="num" style={{ fontWeight: 600, fontSize: 18 }}>{sp.untagged}</span></span>}
+      </div>
+      {!sp.byCategory.length && <span className="muted" style={{ fontSize: 13 }}>Nothing paid yet this month. Add money out with its category and rate it Essential, Useful or Waste.</span>}
+      {sp.byCategory.map((x) => (
+        <div key={x.k} className="col" style={{ gap: 5 }}>
+          <div className="row" style={{ gap: 10, fontSize: 13.5 }}><span style={{ flex: 1 }}>{catName(x.k)}</span><span className="num">{fmt(x.v, cur)}</span><span className="num faint" style={{ width: 44, textAlign: 'right' }}>{Math.round(x.share * 100)}%</span></div>
+          <Bar value={x.share} label={catName(x.k)} />
+        </div>
+      ))}
+      <div className="col" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+        <div className="row" style={{ gap: 10 }}><span style={{ fontWeight: 600, flex: 1 }}>Subscriptions and repeating costs</span><span className="num" style={{ fontWeight: 600 }}>{fmt(sp.subsMonthly, cur)} a month</span></div>
+        {sp.wasteSubsMonthly > 0 && <span className="neg" style={{ fontSize: 13 }}>{fmt(sp.wasteSubsMonthly, cur)} a month goes to things you rated Waste: {fmt(sp.wasteSubsMonthly * 12, cur)} a year if you keep them.</span>}
+        <Rows head={['What', 'Rated', 'Per month', '']} cols="minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) 44px" empty="No repeating costs yet. Mark a payment Monthly or Yearly when you add it."
+          rows={sp.subs.map((x) => [x.who, x.worth ? label(WORTH, x.worth) : 'not rated', x.perMonth === null ? 'amount not set' : fmt(x.perMonth, cur), <button key="e" type="button" className="icon-btn well" aria-label="Edit" onClick={() => edit(d.money.find((e) => e.id === x.id))}><Pencil size={13} /></button>])} />
+      </div>
+    </section>
   )
 }
 
