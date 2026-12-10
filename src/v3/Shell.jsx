@@ -1,5 +1,5 @@
 import React from 'react'
-import { Plus, Search, Home, BookOpen, BarChart3, User, CreditCard, Newspaper, LogOut, Globe, Users, ShieldCheck, ScrollText, Repeat, FlaskConical } from 'lucide-react'
+import { Plus, Search, Home, BookOpen, BarChart3, User, CreditCard, Newspaper, LogOut, Globe, Users, ShieldCheck, ScrollText, Repeat, FlaskConical, LayoutGrid } from 'lucide-react'
 import { useStore, go } from './store.jsx'
 import { Backdrop, Logo, wordSize } from './ui.jsx'
 import { useSkin, setSkin, SkinTools, SampleBanner } from './skin.jsx'
@@ -14,7 +14,7 @@ const NAV = [
   { id: 'calendar', label: 'Calendar' },
   { id: 'plan', label: 'Plan' },
 ]
-const MORE_ROUTES = ['account', 'billing', 'news', 'network', 'calendar', 'plan', 'risk', 'admin', 'tos', 'copy', 'backtest']
+const MORE_ROUTES = ['account', 'billing', 'news', 'network', 'calendar', 'plan', 'risk', 'admin', 'tos', 'copy', 'backtest', 'os']
 
 export const initials = (name) => (name || 'T').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
 
@@ -43,7 +43,7 @@ function TopNav({ route }) {
     return () => document.removeEventListener('pointerdown', close)
   }, [menu])
   const items = [[User, 'Account and settings', 'account'], [CreditCard, 'Subscription', 'billing'], [Newspaper, 'News calendar', 'news'], ...(pro ? [[Users, 'Network', 'network']] : [])]
-  if (isSuperAdmin) items.push([FlaskConical, 'Asia plan', 'backtest'])
+  if (isSuperAdmin) items.push([LayoutGrid, 'Command', 'os'], [FlaskConical, 'Asia plan', 'backtest'])
   if (isAdmin) items.push([ShieldCheck, 'Admin panel', 'admin'])
   const skinOn = useSkin().on
   if (isSuperAdmin && !skinOn) items.push([ScrollText, 'TOS', 'tos'])
@@ -88,7 +88,7 @@ const TABS = [
   { id: 'account', label: 'More', Icon: User },
 ]
 
-const TITLES = { dashboard: 'Dashboard', journal: 'Journal', analytics: 'Analytics', calendar: 'Calendar', news: 'News', billing: 'Subscription', account: 'Account', backtest: 'Asia plan', plan: 'Trading plan', network: 'Network', admin: 'Admin', tos: 'TOS', copy: 'TradeSync', risk: 'Risk' }
+const TITLES = { dashboard: 'Dashboard', journal: 'Journal', analytics: 'Analytics', calendar: 'Calendar', news: 'News', billing: 'Subscription', account: 'Account', backtest: 'Asia plan', os: 'Command', plan: 'Trading plan', network: 'Network', admin: 'Admin', tos: 'TOS', copy: 'TradeSync', risk: 'Risk' }
 
 // Nav, phone header and tab bar live OUTSIDE the page, so switching tabs never
 // re-creates them: the logo and the glass don't flash on every page change.

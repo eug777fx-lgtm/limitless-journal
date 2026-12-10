@@ -15,6 +15,7 @@ import Analytics from './Analytics.jsx'
 import { Calendar, News } from './Pages.jsx'
 import { Billing, Account } from './Account.jsx'
 import AsiaPlan from './AsiaPlan.jsx'
+import OS from './OS.jsx'
 import LogTrade from './LogTrade.jsx'
 import LogTradeV4 from './LogTradeV4.jsx'
 import Splash from './Splash.jsx'
@@ -108,6 +109,12 @@ function AdminRoute() {
 }
 
 // Owner only: the Asia Plan (the old backtest lab lives inside it). Everyone else lands on the dashboard.
+// Owner only: LIMITLESS OS, the private command center. Everyone else lands on the dashboard.
+function OwnerOS() {
+  const { isSuperAdmin } = useStore()
+  return isSuperAdmin ? <OS /> : <DashboardV4 />
+}
+
 function AdminBacktest() {
   const { isSuperAdmin } = useStore()
   return isSuperAdmin ? <AsiaPlan /> : <DashboardV4 />
@@ -119,7 +126,7 @@ function Router() {
   const { pro, user, isAdmin } = useStore()
   // The new look is on for every trader
   const skinOn = useSkinActive(true)
-  const C = { dashboard: DashboardV4, journal: Journal, analytics: Analytics, calendar: Calendar, news: News, billing: Billing, account: Account, backtest: AdminBacktest, admin: AdminRoute, plan: Plan, network: pro ? Network : NetworkLocked }[route]
+  const C = { dashboard: DashboardV4, journal: Journal, analytics: Analytics, calendar: Calendar, news: News, billing: Billing, account: Account, backtest: AdminBacktest, os: OwnerOS, admin: AdminRoute, plan: Plan, network: pro ? Network : NetworkLocked }[route]
   return (
     <>
       {skinOn && <BgScene />}
