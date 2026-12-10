@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/asia-review",
+      "destination": "/api/generate-checklist?kind=asia"
+    },
+    {
       "source": "/asia",
       "destination": "/index.html"
     },

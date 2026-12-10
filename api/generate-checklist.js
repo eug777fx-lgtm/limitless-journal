@@ -1,6 +1,9 @@
 import { cors, getUser, readJson } from './_lib/guard.js'
+import asiaReview from './_lib/asiaReview.js'
 
 export default async function handler(req, res) {
+  // /api/asia-review is rewritten here (vercel.json): the owner's Asia Plan review
+  if (String(req.query?.kind || '') === 'asia') return asiaReview(req, res)
   if (cors(req, res)) return
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 

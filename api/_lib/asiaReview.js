@@ -1,8 +1,9 @@
-// Asia Plan review: a short, honest coach note written from the owner's logged trades only.
+// Asia Plan review (served at /api/asia-review through a rewrite to generate-checklist, because the
+// Hobby plan allows 12 functions): a short, honest coach note written from the owner's logged trades only.
 // Owner account only. The verdicts and stats are computed by src/v3/asiaPlan.js (the same code
 // the page uses), so the model only explains numbers it was given and never makes them up.
-import { cors, requireAdmin, readJson, sbGet } from './_lib/guard.js'
-import { planStats, milestones, ENTRY_TYPES, SWEEPS } from '../src/v3/asiaPlan.js'
+import { cors, requireAdmin, readJson, sbGet } from './guard.js'
+import { planStats, milestones, ENTRY_TYPES, SWEEPS } from '../../src/v3/asiaPlan.js'
 
 const PLAN = `Asia session plan, MNQ in prop firm evaluations, New York time.
 Window 8:00 PM to 12:00 AM. Close below +1R at 1:30 AM is optional, flat by 2:00 AM.
